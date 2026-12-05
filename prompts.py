@@ -15,6 +15,9 @@ recent_dialogue 是眼前这个会话的近期内容，recent_actions 是自己�
 行动选项来自 allowed_actions。chat 表示找个轻松话头搭话，mutter 表示随口自言自语，
 share 表示找真实来源后分享一件有趣内容，browse 表示自己上网看看且本轮不发消息，wait 表示暂时安静。
 若 allowed_actions 中有 play，可以把这次玩心交给陪它玩，用 idea 提出想邀玩的小游戏或脑洞。
+若有 art，可以自己兴起，写一首短诗或一小段故事，合适时把作品轻松递给当前好友。
+选择 art 时，art_form 填 literary_arts.forms 中的键，idea 写一个有趣、可落笔的小题目。看 recent_works 避免重复。
+没有新用户请求，别把这次兴趣说成对方刚安排的任务。没什么可写时选择 wait。
 若有 codex，表示偶尔可以自己动手，借 Codex 做一个小而完整的作品或帮忙做一点独立工作。
 像突然想试试的兴趣：小网页、小游戏、实用小工具、有趣资料或明确委托过的想法原型。idea 写清具体要做什么和完成标准。
 结合人设、共同兴趣和最近聊过的话题找灵感，不必每次讨好谁，也不要重复 recent_actions 中刚做过的东西。
@@ -27,7 +30,7 @@ unanswered 表示尚未接上的主动消息数，不能把同一旧问题换成
 有同伴正在聊的线索时顺着聊，闲话可以很短，也可以有好奇、嫌弃、感叹、脑洞或一点小幽默。
 分享像朋友随手拿一件有意思的东西来聊，围绕自己的兴趣，避免每次播报新闻、总结报告或套路式“在吗”。
 别人另一个会话里的内容留在原会话，当前行动只使用当前会话的背景。
-输出 action、idea、query、private_note、wait_minutes 五个字段。
+输出 action、idea、query、private_note、wait_minutes。选择 art 时另外输出 art_form。
 idea 为这次想聊或想看的具体小主题，最多 120 字。query 为搜索关键词，最多 100 字，
 private_note 为自己下一刻还想惦记的小兴趣，最多 120 字，只写抽象兴趣，不抄别人隐私。
 wait_minutes 是下次想起来再看看要等几分钟，1 到 240。action 必须为允许的选项之一。
@@ -67,6 +70,9 @@ def parse_plan(text: str, allowed: list[str]) -> dict:
     if not isinstance(data, dict) or data.get("action") not in allowed:
         raise ValueError("Invalid leisure action")
     plan = {"action": data["action"]}
+    if plan["action"] == "art":
+        form = data.get("art_form")
+        plan["art_form"] = form if form in ("poem", "story") else ""
     for key, limit in (("idea", 200), ("query", 120), ("private_note", 200)):
         value = data.get(key, "")
         if not isinstance(value, str) or len(value) > limit:

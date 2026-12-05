@@ -337,6 +337,16 @@ class SelfAmusement(Star):
         if not self.config.get("browse_enabled", True):
             actions = [value for value in actions if value not in {"share", "browse"}]
         actions = list(dict.fromkeys([*actions, "wait"]))
+        arts = self.link.peer("literary_arts", origin) if "art" in configured and ":FriendMessage:" in origin else None
+        art_options = {}
+        art_available = getattr(arts, "companion_idle_options", None)
+        if art_available:
+            try:
+                art_options = await art_available(origin, view.persona_id)
+            except Exception as error:
+                logger.debug("Self-amusement art options unavailable (%s)", type(error).__name__)
+            if art_options.get("forms"):
+                actions.append("art")
         play = self.link.snapshot("play_together", origin)
         if self.config.get("interop_play", True) and play.get("can_invite"):
             actions.append("play")
@@ -396,6 +406,8 @@ class SelfAmusement(Star):
             "preferences": str(self.config.get("behavior_preferences", "") or "")[:2000],
             "companion": self.link.context_for(origin),
         }
+        if art_options:
+            payload["literary_arts"] = art_options
         self.activity = "琢磨做点什么"
         response = await self.context.llm_generate(
             chat_provider_id=view.provider_id, system_prompt=PLAN_SYSTEM,
@@ -427,6 +439,21 @@ class SelfAmusement(Star):
                 sources["results"] = [entry for entry in sources["results"] if entry["url"] not in used][:1]
                 if not sources["results"]:
                     return view, plan, "", sources
+        if plan["action"] == "art":
+            self.activity = "闲下来写点东西"
+            draft = getattr(arts, "companion_draft_for_leisure", None)
+            if draft and plan["idea"]:
+                try:
+                    work = await draft(origin, persona=view.persona_id, persona_prompt=view.persona,
+                                       kind=plan.get("art_form"), theme=plan["idea"])
+                except Exception as error:
+                    logger.warning("Self-amusement creative draft unavailable (%s)", type(error).__name__)
+                else:
+                    if work:
+                        sources["art_work"] = work
+                        content = f"《{work.title}》\n{work.body}\n〔作品 #{work.id}〕"
+                        return view, plan, (work.aside + "\n\n" + content if work.aside else content), sources
+            return view, plan, "", sources
         if plan["action"] in {"wait", "browse", "play", "codex"}:
             return view, plan, "", sources
         self.activity = "想好怎么开口"
@@ -549,6 +576,20 @@ class SelfAmusement(Star):
                 return
             if quiet_now(str(self.config.get("quiet_hours", "00:00-08:00") or ""), datetime.fromtimestamp(current)):
                 return
+            arts = None
+            if sources.get("art_work"):
+                arts = self.link.peer("literary_arts", origin)
+                available = getattr(arts, "companion_idle_options", None)
+                if not available:
+                    return
+                try:
+                    if not await available(origin, view.persona_id):
+                        return
+                except Exception as error:
+                    logger.debug("Self-amusement could not recheck art availability (%s)", type(error).__name__)
+                    return
+            if revision != self.state.revision or not self.link.idle_current(idle_token):
+                return
             self.state.reserve(origin, text, current)
             await self.persist()
             if (revision != self.state.revision or self.closing or origin not in self.origins()
@@ -575,6 +616,14 @@ class SelfAmusement(Star):
                 self.link.sent(origin, text)
             self.activity = "刚聊了一句，等一会儿"
             await self.persist()
+            if delivered and sources.get("art_work"):
+                finish = getattr(arts, "companion_leisure_delivered", None)
+                if finish:
+                    try:
+                        await finish(origin, persona=view.persona_id, persona_prompt=view.persona,
+                                     sender=view.event.get_sender_id(), work=sources["art_work"])
+                    except Exception as error:
+                        logger.warning("Self-amusement could not archive delivered art (%s)", type(error).__name__)
             self.last_error = ""
 
     async def background_activity(self):

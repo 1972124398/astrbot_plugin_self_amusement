@@ -12,7 +12,7 @@ import uuid
 from urllib.parse import unquote
 
 NAMES = {role: "astrbot_plugin_" + role for role in (
-    "short_term_mood", "self_amusement", "play_together", "codex_bridge",
+    "short_term_mood", "self_amusement", "play_together", "codex_bridge", "literary_arts",
 )}
 MARKER = "<astrbot_companion_context>"
 
