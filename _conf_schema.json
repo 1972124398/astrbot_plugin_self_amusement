@@ -18,6 +18,13 @@
     "_special": "select_provider",
     "hint": "留空跟随所选会话的聊天模型。计划、浏览和主动消息都在后台完成。"
   },
+  "decision_provider_id": {
+    "description": "闲时行动决策模型 ID",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider_decision",
+    "hint": "选择或填写 AstrBot「模型提供商 → 判断」中的提供商 ID，用于从当前允许的活动中选择。选择等待时本轮直接安静，行动细节与文案用原模型生成。留空或决策服务不可用时沿用原计划模型。"
+  },
   "reflection_provider_id": {
     "description": "后台回想相处感受的模型",
     "type": "string",

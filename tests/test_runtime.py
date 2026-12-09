@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 SDK_AVAILABLE = importlib.util.find_spec("astrbot") is not None
@@ -45,6 +45,20 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(view.history[0]["content"], "我喜欢猫")
             if "GroupMessage" in origin:
                 self.assertEqual(view.event.get_group_id(), "group")
+
+    async def test_runtime_reads_effective_session_on_new_sdk(self):
+        async def resolve(*, umo, platform_name):
+            self.assertEqual(umo, origin)
+            self.assertEqual(platform_name, "test")
+            return "friend", self.persona, False
+
+        origin = "test:GroupMessage:group"
+        self.context.persona_manager.resolve_selected_persona = resolve
+        self.context.get_config = lambda **_: {"platform_settings": {"id_blacklist": ["group"]}}
+        view = await self.runtime.view(origin, TargetState())
+        self.assertEqual(view.persona, self.persona["prompt"])
+        with patch.dict(sys.modules, {"astrbot.core.star.session_llm_manager": None}):
+            self.assertFalse(await self.runtime.enabled(origin))
 
     async def test_draft_uses_sdk_request_and_delivery_routes_once(self):
         view = await self.runtime.view("test:FriendMessage:peer", TargetState())

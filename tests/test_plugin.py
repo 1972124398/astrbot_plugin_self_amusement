@@ -110,6 +110,23 @@ class PluginTests(unittest.IsolatedAsyncioTestCase):
         self.context.llm_generate.assert_not_awaited()
         self.plugin.runtime.deliver.assert_not_awaited()
 
+    async def test_decision_selects_only_allowed_activity_and_wait_skips_generation(self):
+        self.plugin.config.update(decision_provider_id="leisure-judge", activities=["chat", "mutter"])
+        choose = AsyncMock(side_effect=[SimpleNamespace(choice="wait"), SimpleNamespace(choice="chat")])
+        self.context.decision = SimpleNamespace(choose=choose)
+
+        _, plan, message, _ = await self.plugin.prepare(self.origin)
+        self.assertEqual((plan["action"], message), ("wait", ""))
+        self.context.llm_generate.assert_not_awaited()
+        self.assertEqual(choose.await_args.kwargs["provider_id"], "leisure-judge")
+        self.assertEqual(set(choose.await_args.kwargs["criteria"]), {"chat", "mutter", "wait"})
+
+        _, plan, message, _ = await self.plugin.prepare(self.origin)
+        self.assertEqual(plan["action"], "chat")
+        self.assertTrue(message)
+        payload = json.loads(self.context.llm_generate.await_args.kwargs["prompt"])
+        self.assertEqual(payload["allowed_actions"], ["chat", "wait"])
+
     async def test_wait_and_private_browsing_do_not_send(self):
         self.plan["action"] = "wait"
         await self.plugin.cycle()

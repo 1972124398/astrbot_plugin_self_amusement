@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
+from inspect import Parameter, signature
 
 from astrbot.api.event import AstrMessageEvent, MessageChain
 from astrbot.api.platform import AstrBotMessage, MessageMember, MessageType
@@ -60,6 +61,15 @@ def compact_history(messages: list, limit=8) -> list[dict]:
     return result
 
 
+def chatui_default_prompt():
+    try:
+        from astrbot.core.astr_agent_runtime.main_agent.persona import CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
+    except ModuleNotFoundError:
+        from astrbot.core.astr_main_agent_resources import CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
+
+    return CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
+
+
 class Runtime:
     def __init__(self, context, config=None):
         self.context = context
@@ -74,9 +84,7 @@ class Runtime:
             if persona and persona.get("prompt", "") in snapshot.get("system_prompt", ""):
                 return str(persona.get("prompt", ""))
         if persona_id == "_chatui_default_":
-            from astrbot.core.astr_main_agent_resources import CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
-
-            return CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
+            return chatui_default_prompt()
         return snapshot.get("system_prompt", "")
 
     def platform(self, origin):
@@ -89,7 +97,18 @@ class Runtime:
         return session, platform
 
     async def enabled(self, origin):
-        from astrbot.core.star.session_llm_manager import SessionServiceManager
+        try:
+            from astrbot.core.star.session_llm_manager import SessionServiceManager
+        except ModuleNotFoundError:
+            config = self.context.get_config(umo=origin)
+            blacklist = config.get("platform_settings", {}).get("id_blacklist") or []
+            session = MessageSession.from_str(origin)
+            blocked = {origin}
+            if session.message_type == MessageType.GROUP_MESSAGE:
+                blocked.add(session.session_id)
+            return config.get("provider_settings", {}).get("enable", True) and all(
+                str(item).strip() not in blocked for item in blacklist
+            )
 
         return (await SessionServiceManager.is_session_enabled(origin)
                 and await SessionServiceManager.is_llm_enabled_for_session(origin))
@@ -101,15 +120,19 @@ class Runtime:
         cid = await manager.get_curr_conversation_id(origin)
         conversation = await manager.get_conversation(origin, cid) if cid else None
         config = self.context.get_config(umo=origin)
-        persona_id, persona, _, special_default = await self.context.persona_manager.resolve_selected_persona(
-            umo=origin, conversation_persona_id=getattr(conversation, "persona_id", None),
-            platform_name=platform.meta().name, provider_settings=config.get("provider_settings", {}),
-        )
+        resolve = self.context.persona_manager.resolve_selected_persona
+        parameters = signature(resolve).parameters
+        if "conversation_persona_id" in parameters or any(p.kind == Parameter.VAR_KEYWORD for p in parameters.values()):
+            persona_id, persona, _, special_default = await resolve(
+                umo=origin, platform_name=platform.meta().name,
+                conversation_persona_id=getattr(conversation, "persona_id", None),
+                provider_settings=config.get("provider_settings", {}),
+            )
+        else:
+            persona_id, persona, special_default = await resolve(umo=origin, platform_name=platform.meta().name)
         prompt = str(persona.get("prompt", "")) if persona else ""
         if special_default:
-            from astrbot.core.astr_main_agent_resources import CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
-
-            prompt = CHATUI_SPECIAL_DEFAULT_PERSONA_PROMPT
+            prompt = chatui_default_prompt()
         history = []
         if conversation and conversation.history:
             try:

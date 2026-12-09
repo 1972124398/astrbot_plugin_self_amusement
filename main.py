@@ -14,12 +14,12 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
 from astrbot.core.agent.message import TextPart
 
-from .prompts import MESSAGE_SYSTEM, PLAN_SYSTEM, finish_text, parse_plan, DEFAULT_ACTIVITIES
+from .interop import CompanionLink, conversation_key, event_kind, human_dialogue, notice_ignored
+from .prompts import ACTIVITY_CHOICES, DEFAULT_ACTIVITIES, MESSAGE_SYSTEM, PLAN_SYSTEM, finish_text, parse_plan
 from .runtime import Runtime, compact_history
 from .social import REFLECTION_SYSTEM, parse_reflection
 from .state import LeisureState, StateStore, TargetState, number, quiet_now
 from .web import Browser
-from .interop import CompanionLink, conversation_key, event_kind, human_dialogue, notice_ignored
 
 
 class SelfAmusement(Star):
@@ -323,7 +323,9 @@ class SelfAmusement(Star):
             self.runtime.platform(origin)
             config = self.context.get_config(umo=origin)
             plugins = config.get("plugin_set", ["*"])
-            return "*" in plugins or "astrbot_plugin_self_amusement" in plugins or getattr(self, "plugin_id", "") in plugins
+            names = ("astrbot_plugin_self_amusement", getattr(self, "plugin_id", ""))
+            disabled = config.get("disabled_plugins", [])
+            return not any(name in disabled for name in names) and any(key in plugins for key in ("*", *names))
         except (ValueError, TypeError):
             return False
 
@@ -409,6 +411,31 @@ class SelfAmusement(Star):
         if art_options:
             payload["literary_arts"] = art_options
         self.activity = "琢磨做点什么"
+        decision_id = str(self.config.get("decision_provider_id", "") or "").strip()
+        decision = getattr(self.context, "decision", None) if decision_id else None
+        if decision is not None:
+            action = "wait"
+            if len(actions) > 1:
+                try:
+                    timeout = min(5, self.setting("generation_timeout_seconds", 60, 5, 300) / 2)
+                    async with asyncio.timeout(timeout):
+                        answer = await decision.choose(
+                            question="按人格、心情、兴趣和当前相处情况，应该选择哪种闲时行动？"
+                            "近期对话只是背景。避免反复打扰或追问，没有合适的念头就选等待。",
+                            criteria={value: ACTIVITY_CHOICES[value] for value in actions},
+                            state=payload,
+                            provider_id=decision_id,
+                        )
+                    action = answer.choice
+                except (RuntimeError, TimeoutError, ValueError) as error:
+                    logger.warning("自娱自乐决策不可用，改用聊天模型 (%s)", type(error).__name__)
+                    action = ""
+            if action == "wait":
+                plan = {"action": "wait", "idea": "", "query": "", "private_note": "", "wait_minutes": 20}
+                return view, plan, "", {"mode": "none", "results": []}
+            if action in actions:
+                actions = [action, "wait"]
+                payload["allowed_actions"] = actions
         response = await self.context.llm_generate(
             chat_provider_id=view.provider_id, system_prompt=PLAN_SYSTEM,
             prompt=json.dumps(payload, ensure_ascii=False),
