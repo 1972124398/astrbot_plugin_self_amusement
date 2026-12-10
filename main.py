@@ -15,6 +15,7 @@ from astrbot.api.star import Context, Star, StarTools
 from astrbot.core.agent.message import TextPart
 
 from .interop import CompanionLink, conversation_key, event_kind, human_dialogue, notice_ignored
+from .model_options import add_decision_model_options
 from .prompts import ACTIVITY_CHOICES, DEFAULT_ACTIVITIES, MESSAGE_SYSTEM, PLAN_SYSTEM, finish_text, parse_plan
 from .runtime import Runtime, compact_history
 from .social import REFLECTION_SYSTEM, parse_reflection
@@ -26,6 +27,7 @@ class SelfAmusement(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
         self.config = config
+        add_decision_model_options(context, config, ("decision_provider_id",))
         self.link = CompanionLink(context, "self_amusement", config)
         self.store = StateStore(Path(StarTools.get_data_dir("astrbot_plugin_self_amusement")))
         try:
