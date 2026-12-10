@@ -712,7 +712,11 @@ class SelfAmusement(Star):
         if origin in self.state.targets and not proactive:
             temporal = event.get_extra("short_term_mood.time_context")
             history = temporal.get("recent_dialogue", []) if isinstance(temporal, dict) else (request.contexts or [])
-            self.recent_inputs[origin] = compact_history([*human_dialogue(history)[-7:], {"role": "user", "content": request.prompt or event.get_message_str()}])
+            merged = event.get_extra("san_si_er_xing.merged_dialogue.v1") or {}
+            human = merged.get("text") or request.prompt or event.get_message_str()
+            self.recent_inputs[origin] = compact_history([
+                *human_dialogue(history)[-7:], {"role": "user", "content": human},
+            ])
             if self.social_enabled():
                 event.set_extra("self_amusement_reflection", {
                     "origin": origin, "version": self.state.targets[origin].interaction_version,
@@ -740,6 +744,8 @@ class SelfAmusement(Star):
         if getattr(response, "tools_call_args", None):
             return
         self.chat_finished(event)
+        if event.get_extra("san_si_er_xing.superseded"):
+            return
         job = event.get_extra("self_amusement_reflection")
         target = self.state.targets.get(origin)
         if job and (not target or target.interaction_version != job["version"]):
